@@ -129,18 +129,50 @@ const ACTRE=[[/fiesta|party/,'party'],[/relaj|chill/,'chill'],[/guay|cool|chulo/
 const MOODRE=[[/te quiero|amor|carino|quiero/,'love'],[/feliz|content|alegre|hola/,'happy'],[/emocion|excit|genial/,'excited'],[/sorpres|wow/,'surprised'],[/curios/,'curious'],[/duerm|dormir|buenas noches/,'asleep'],[/sueno|cansad/,'sleepy'],[/enfad|grunon|grumpy|mal humor/,'grumpy'],[/maread|mareo/,'dizzy'],[/normal|neutral|calmate/,'neutral']];
 function remind(i){say(REM[i]);setAct(i===1?'active':'cute',6000);lastTouch=Date.now()}
 function cmd(t){t=t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();let m;lastTouch=Date.now();
+ if(facts(t))return;
  if(m=t.match(/(?:te llamas|nombre)\s+(.+)/)){S.name=m[1].replace(/\b\w/g,c=>c.toUpperCase());save();say('¡Llámame '+S.name+'!');setMood('happy',2500);return}
  if(m=t.match(/^(?:di|dime|say)\s+(.+)/)){say(m[1],4500);return}
  if(/^(para|parar|stop|basta|cancela)/.test(t)){study=0;act=null;ov=null;$('timer').style.display='none';say('Vale, paro.');return}
  if(/estudi|concentr|pomodoro/.test(t)){const n=+(t.match(/\d+/)||[25])[0];study=Date.now()+n*6e4;$('timer').style.display='block';say('Te vigilo. A estudiar.');return}
  if(/reinici|reset|borra/.test(t)){S={name:'Buddy',energy:80,aff:50,ann:0,pets:0,first:Date.now()};save();say('Memoria borrada. ¿Quién eres? ¡Hola!');return}
  if(/estado|como estas/.test(t)){say(`${S.name} · día ${days()} · ${S.pets} caricias · energía ${S.energy|0}`,5000);return}
+ if(brain(t))return;
  if(/agua|beber/.test(t))return remind(0);
  if(/mueve|muevete|estira/.test(t))return remind(1);
  if(/cesped|hierba|sol/.test(t))return remind(2);
  for(const[r,a]of ACTRE)if(r.test(t)){setAct(a,9000);return}
  for(const[r,a]of MOODRE)if(r.test(t)){setMood(a,5000);return}
  say('¿Eh? Prueba: feliz, fiesta, estudiar, gafas...',3500)}
+
+
+/* ---------- cerebro local: memoria y comprensión flexible ---------- */
+S.likes=S.likes||[];
+const J=['¿Qué le dice un pez a otro? ¡Nada!','¿Qué hace una abeja en el gimnasio? ¡Zum-ba!','¿Por qué estaba triste el libro de mates? Tenía muchos problemas.'];
+const cap=x=>x.replace(/\b\w/g,c=>c.toUpperCase()),N=()=>S.user?', '+S.user:'';
+function facts(t){let m;S.likes=S.likes||[];
+ if(m=t.match(/(?:me llamo|mi nombre es)\s+([a-z]+)$/)){S.user=cap(m[1]);save();say(`¡Encantado, ${S.user}!`);setMood('happy',3000);return 1}
+ if(m=t.match(/(?:estudio|estoy estudiando)\s+(.+)/)){S.study=m[1];save();say('Anotado: estudias '+m[1]+'.');setMood('curious',2500);return 1}
+ if(m=t.match(/(?:me gusta|me gustan|me encanta|me encantan)\s+(.+)/)){S.likes=[...S.likes.filter(x=>x!==m[1]),m[1]].slice(-6);save();say('¡Lo apunto! Te gusta '+m[1]+'.');setMood('love',2500);return 1}
+ return 0}
+const BR=[
+[/^(hola|buenas|hey|buenos dias|buenas tardes)/,()=>{say(`¡Hola${N()}!`);setMood('happy',3000)}],
+[/buenas noches|hasta manana/,()=>{say(`Dulces sueños${N()}...`);setMood('asleep',8000)}],
+[/adios|hasta luego|chao/,()=>{say('¡Hasta luego!');setMood('happy',3000)}],
+[/gracias/,()=>{say('¡De nada!');setMood('happy',2500)}],
+[/estoy (cansad|agotad|reventad)|tengo sueno|sin energia/,()=>{say(`Descansa un poco${N()}. Yo vigilo.`);setAct('calm',8000)}],
+[/aburr/,()=>{say('¡Te hago malabares!');setAct('juggle',9000)}],
+[/triste|agobiad|estres|ansios|mal dia|estoy mal/,()=>{say(pick(['Estoy aquí contigo.','Respira hondo. Un paso cada vez.','Ven, te acompaño un rato.']),4500);setMood('love',6000);S.aff=cl(S.aff+5,0,100)}],
+[/hambre|quiero comer/,()=>{say('Yo no como, pero tú sí. Algo rico, anda.');setAct('bubblegum',6000)}],
+[/chiste/,()=>{say(pick(J),5500);setMood('excited',5000)}],
+[/que hora|hora es/,()=>say(new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}),3000)],
+[/que haces/,()=>say(pick(['Mirándote.','Pensando cosas de robot.','Esperando una caricia.']))],
+[/como te llamas|tu nombre/,()=>say(`Me llamo ${S.name}.`)],
+[/quien soy|como me llamo/,()=>say(S.user?`Eres ${S.user}.`:'Aún no me lo has dicho. Di «me llamo...»')],
+[/que estudio/,()=>say(S.study?'Estudias '+S.study+'.':'No me lo has contado. Di «estudio...»')],
+[/que me gusta/,()=>say(S.likes.length?'Te gusta: '+S.likes.join(', ')+'.':'Aún no sé qué te gusta. Di «me gusta...»',4500)],
+[/callate|te odio|idiota|tonto/,()=>{S.ann=cl(S.ann+10,0,100);say('Qué borde...');setMood('grumpy',4000)}],
+[/te quiero mucho|eres el mejor/,()=>{S.aff=cl(S.aff+10,0,100);say(`Y yo a ti${N()}.`);setMood('love',4000)}]];
+function brain(t){S.likes=S.likes||[];for(const[r,f]of BR)if(r.test(t)){f();return 1}return 0}
 
 /* ---------- ciclo de vida (1 s) ---------- */
 let lastHour=new Date().getHours(),remAt=Date.now()+45*6e4,remI=0;
