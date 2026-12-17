@@ -130,6 +130,7 @@ const MOODRE=[[/te quiero|amor|carino|quiero/,'love'],[/feliz|content|alegre|hol
 function remind(i){say(REM[i]);setAct(i===1?'active':'cute',6000);lastTouch=Date.now()}
 function cmd(t){t=t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();let m;lastTouch=Date.now();
  if(facts(t))return;
+ if(teach(t))return;
  if(m=t.match(/(?:te llamas|nombre)\s+(.+)/)){S.name=m[1].replace(/\b\w/g,c=>c.toUpperCase());save();say('¡Llámame '+S.name+'!');setMood('happy',2500);return}
  if(m=t.match(/^(?:di|dime|say)\s+(.+)/)){say(m[1],4500);return}
  if(/^(para|parar|stop|basta|cancela)/.test(t)){study=0;act=null;ov=null;$('timer').style.display='none';say('Vale, paro.');return}
@@ -139,10 +140,11 @@ function cmd(t){t=t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''
  if(brain(t))return;
  if(/agua|beber/.test(t))return remind(0);
  if(/mueve|muevete|estira/.test(t))return remind(1);
- if(/cesped|hierba|sol/.test(t))return remind(2);
+ if(/\b(cesped|hierba|sol)\b/.test(t))return remind(2);
  for(const[r,a]of ACTRE)if(r.test(t)){setAct(a,9000);return}
  for(const[r,a]of MOODRE)if(r.test(t)){setMood(a,5000);return}
- say('¿Eh? Prueba: feliz, fiesta, estudiar, gafas...',3500)}
+ if(lex(t))return;
+ say(pick(['Hmm... no te pillo del todo.','¿Me lo dices de otra forma?','Esa palabra no la conozco aún. Dime «X significa feliz» y la aprendo.']),4500);setMood('curious',2500)}
 
 
 /* ---------- cerebro local: memoria y comprensión flexible ---------- */
@@ -173,6 +175,86 @@ const BR=[
 [/callate|te odio|idiota|tonto/,()=>{S.ann=cl(S.ann+10,0,100);say('Qué borde...');setMood('grumpy',4000)}],
 [/te quiero mucho|eres el mejor/,()=>{S.aff=cl(S.aff+10,0,100);say(`Y yo a ti${N()}.`);setMood('love',4000)}]];
 function brain(t){S.likes=S.likes||[];for(const[r,f]of BR)if(r.test(t)){f();return 1}return 0}
+
+
+/* ---------- vocabulario amplio + tolerancia a erratas ---------- */
+const VOC={
+'a:party':'fiesta fiestas celebrar celebracion cumple cumpleanos confeti brindis brindar party celebrate birthday',
+'a:chill':'chill relax relajarse relajar descanso sofa',
+'a:cool':'guay cool molon swag chulazo',
+'a:shades':'gafas sol shades sunglasses',
+'a:active':'activo activa energia energico saltar salta correr deporte ejercicio gimnasio active jump run workout',
+'a:cute':'mono monada cuqui tierno ternura cute aww sonrojo adorable',
+'a:maracas':'maraca maracas baila bailar bailamos ritmo salsa dance',
+'a:whistle':'silba silbar silbido whistle',
+'a:bubblegum':'chicle globo bubblegum',
+'a:juggle':'malabares malabarismo juggle circo',
+'a:daydream':'imagina imaginar fantasia fantasear daydream nube nubes',
+'a:loading':'carga cargando loading pensando espera esperar',
+'a:headphones':'musica cancion canta cantar auriculares casco cascos headphones music song',
+'a:peekaboo':'cucu escondite esconder peekaboo',
+'i:sad':'triste tristeza agobiado agobio estres estresado ansiedad ansioso llorar lloro deprimido sad cry stressed anxious depre',
+'i:tired':'cansado cansada agotado agotada reventado sueno bostezo bostezar tired yawn pereza',
+'i:bored':'aburrido aburrida aburrimiento aburro bored',
+'i:hungry':'hambre hambriento hambrienta comer comida pizza bocata merienda hungry food',
+'i:thanks':'gracias thanks thx grax',
+'i:hello':'hola buenas hey ey holi hello hi ola',
+'i:bye':'adios chao hasta bye',
+'i:joke':'chiste chistes broma gracioso joke funny',
+'i:insult':'tonto tonta idiota estupido estupida callate odio feo stupid hate',
+'i:study':'estudiar estudio examen examenes deberes tarea concentrar concentracion pomodoro study exam homework',
+'i:time':'hora horas time',
+'i:water':'agua beber sed water thirsty',
+'i:move':'moverte muevete estirar estirarse caminar pasear',
+'i:grass':'cesped hierba exterior paseo',
+'i:status':'estado',
+'m:happy':'feliz contento contenta alegre alegria bien estupendo fenomenal bueno buena super divertido sonrie sonrisa risa reir jaja jeje jiji haha lol happy glad good great nice smile fun yuju yupi ole genial',
+'m:love':'amor quiero querer carino beso besos abrazo abrazar corazon enamorado guapo guapa precioso bonito bonita love kiss hug heart amigo amiga cielo tesoro',
+'m:excited':'emocionado emocionada emocion animado animo vamos arriba increible flipante alucinante brutal epico epic excited yeah woo',
+'m:surprised':'sorpresa sorprendido sorprendente wow guau uau asombro impresionante shock surprised omg',
+'m:curious':'curioso curiosa curiosidad pregunta interesante investigar misterio raro extrano curious interesting hmm',
+'m:sleepy':'somnoliento somnolienta sleepy',
+'m:asleep':'duerme dormir dormido durmiendo siesta zzz sleep nana acostar cama',
+'m:grumpy':'enfadado enfadada enfado enojado rabia furioso furiosa molesto molesta grunon borde cabreado irritado grumpy angry mad annoyed',
+'m:dizzy':'mareado mareada mareo marea girar vueltas dizzy spin',
+'m:calm':'calma calmado calmada tranquilo tranquila paz respira zen calm',
+'m:neutral':'normal neutral serio ok vale'};
+const LEXM=new Map();for(const k in VOC)for(const w of VOC[k].split(' '))if(!LEXM.has(w))LEXM.set(w,k);
+function lev(a,b){const m=a.length,n=b.length;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
+function lk(w){
+ if(S.learn&&Object.prototype.hasOwnProperty.call(S.learn,w))return S.learn[w];
+ if(LEXM.has(w))return LEXM.get(w);
+ if(w.length>=4&&/^(ja|je|ji|ha|jo)+$/.test(w))return'm:happy';
+ if(w.length>=5)for(const[k,v]of LEXM)if(k.length>=5&&w.startsWith(k.slice(0,Math.max(4,k.length-2))))return v;
+ if(w.length>=5){const mx=w.length<8?1:2;let best=null,bd=9;for(const[k,v]of LEXM){if(k.length<4||Math.abs(k.length-w.length)>mx)continue;const d=lev(w,k);if(d<=mx&&d<bd){bd=d;best=v}}return best}
+ return null}
+const INT={
+sad:()=>{say(pick(['Estoy aquí contigo.','Respira hondo. Un paso cada vez.','Ven, te acompaño un rato.']),4500);setMood('love',6000);S.aff=cl(S.aff+5,0,100)},
+tired:()=>{say(`Descansa un poco${N()}. Yo vigilo.`);setAct('calm',8000)},
+bored:()=>{say('¡Te hago malabares!');setAct('juggle',9000)},
+hungry:()=>{say('Yo no como, pero tú sí. Algo rico, anda.');setAct('bubblegum',6000)},
+thanks:()=>{say('¡De nada!');setMood('happy',2500)},
+hello:()=>{say(`¡Hola${N()}!`);setMood('happy',3000)},
+bye:()=>{say('¡Hasta luego!');setMood('happy',3000)},
+joke:()=>{say(pick(J),5500);setMood('excited',5000)},
+insult:()=>{S.ann=cl(S.ann+10,0,100);say('Qué borde...');setMood('grumpy',4000)},
+glad:()=>{say('¡Me alegro!');setMood('happy',3500)},
+study:()=>cmd('estudiar'),
+time:()=>say(new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}),3000),
+water:()=>remind(0),move:()=>remind(1),grass:()=>remind(2),status:()=>cmd('estado')};
+function lex(t){const tk=t.split(/[^a-z0-9]+/).filter(Boolean),hits=[];
+ tk.forEach((w,i)=>{const v=lk(w);if(v)hits.push({v,neg:tk.slice(Math.max(0,i-2),i).some(x=>/^(no|nunca|ni|tampoco|not)$/.test(x))})});
+ if(!hits.length)return 0;
+ const rk=h=>h.v[0]==='a'?0:h.v[0]==='i'?1:2;hits.sort((a,b)=>rk(a)-rk(b));
+ const h=hits[0];let v=h.v[0],k=h.v.slice(2);
+ if(h.neg&&v!=='a'){if(['happy','excited','love','calm'].includes(k)){v='i';k='sad'}else if(['sad','tired','bored','grumpy','insult'].includes(k)){v='i';k='glad'}}
+ if(v==='a'){setAct(k,9000);return 1}
+ if(v==='m'){setMood(k,5000);return 1}
+ if(INT[k]){INT[k]();return 1}return 0}
+function teach(t){const m=t.match(/^(.+?)\s+(?:significa|quiere decir|es como|es lo mismo que)\s+(.+)$/);if(!m)return 0;
+ const x=m[1].trim().split(' ').pop(),y=m[2].trim().split(/\s+/).map(lk).find(Boolean);
+ if(!y){say('No sé qué es «'+m[2]+'». Prueba con otra palabra.');return 1}
+ S.learn=S.learn||{};S.learn[x]=y;save();say('Vale: «'+x+'» ya lo entiendo.');setMood('curious',2500);return 1}
 
 /* ---------- ciclo de vida (1 s) ---------- */
 let lastHour=new Date().getHours(),remAt=Date.now()+45*6e4,remI=0;
