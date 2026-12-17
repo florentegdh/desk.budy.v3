@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Desk Buddy</title>
+<style>
+html,body{margin:0;height:100%;background:#05080c;overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none;font-family:system-ui,sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%}
+#say{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 3vh);text-align:center;color:#bfeaff;font-size:max(18px,4.4vmin);opacity:0;transition:opacity .3s;padding:0 6vw;pointer-events:none}
+#say.on{opacity:1}
+#timer{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 3vh);text-align:center;color:#7be0ff;font-size:24vmin;font-weight:700;font-variant-numeric:tabular-nums;display:none;pointer-events:none}
+#cmd{position:fixed;left:5vw;right:5vw;bottom:calc(env(safe-area-inset-bottom,0px) + 3vh);display:none;font-size:18px;padding:12px 16px;border-radius:14px;border:2px solid #5cf0ff;background:#0b1118;color:#e8f9ff;outline:none;-webkit-user-select:text;user-select:text}
+</style></head><body>
+<canvas id="c"></canvas><div id="say"></div><div id="timer"></div>
+<input id="cmd" placeholder="Escribe una orden (feliz, fiesta, estudiar…)" autocomplete="off">
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d'),BG='#05080c';
+const R=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)],cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+let W,H;
+function rs(){const d=devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',rs);rs();
+
+/* ---------- estado persistente ---------- */
+let S={name:'Buddy',energy:80,aff:50,ann:0,pets:0,first:Date.now()};
+try{Object.assign(S,JSON.parse(localStorage.getItem('db')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('db',JSON.stringify(S))}catch(e){}};
+const days=()=>Math.floor((Date.now()-S.first)/864e5)+1;
+
+/* ---------- humores ---------- */
+const DEF={c:'#5cf0ff',r:.3,h:1,lid:0,droop:0,cheek:0,asym:0,sc:1,mouth:'smile',kind:''};
+const MOOD={
+neutral:{},
+happy:{c:'#6dffb0',r:.35,cheek:.7,mouth:'grin'},
+love:{c:'#ff6fa8',kind:'heart'},
+excited:{c:'#ffe55c',r:.5,h:1.15,sc:1.08,mouth:'grin'},
+surprised:{c:'#ffffff',r:.5,h:1.2,sc:.9,mouth:'o'},
+curious:{c:'#b69cff',asym:1,mouth:'flat'},
+sleepy:{c:'#6aa7c8',droop:.55,mouth:'flat'},
+asleep:{c:'#6aa7c8',h:.06,mouth:'none'},
+grumpy:{c:'#ff5a4d',r:.15,h:.9,lid:.45,droop:.2,mouth:'frown'},
+dizzy:{c:'#ffb35c',kind:'spiral',mouth:'flat'},
+calm:{c:'#8fd8c0',h:.12,mouth:'smile'},
+whistle:{mouth:'o'},
+watch:{r:.12,h:.55,lid:.25,droop:.25,mouth:'flat'}};
+let F=Object.assign({},DEF);
+
+/* ---------- frases ---------- */
+const P={
+pet:['¡Jeje!','¡Me haces cosquillas!','¡Boop!','Hola, hola','Mmm, qué bien...','Eres lo mejor','Purrr...','Me caes muy bien'],
+poke:['¡Eh! ¡No me piques!','Qué maleducado.','¡No soy un botón!','Espacio personal, por favor'],
+bored:['¿Hola? ¿Alguien?','Te echo de menos...','¿Me acaricias?','Sigo aquí...','Qué aburrimiento...','La la la...'],
+wake:['¿Eh? ¡Ya estoy!','Nnngh... ¿qué?','¿Ya es de mañana?'],
+dizzy:['¡Uaaa!','¡Todo da vueltas!','¡Cuidado!','¡Con el zarandeo no!'],
+hi:['¡Hola de nuevo!','¿Me echabas de menos?','¡Listo cuando quieras!']};
+const REM=['¡Bebe agua!','¡Hora de moverse!','¡Sal a que te dé el sol!'];
+
+/* ---------- actividades ---------- */
+const arc=(x,y,r)=>{g.beginPath();g.arc(x,y,r,0,7)};
+const ACT={
+party:{mood:'excited',say:'¡Fiesta!',draw(t,x,y,e){g.fillStyle='#ff6fa8';g.beginPath();g.moveTo(x-e*.5,y-e*1.1);g.lineTo(x+e*.5,y-e*1.1);g.lineTo(x,y-e*2);g.fill();g.fillStyle='#ffe55c';arc(x,y-e*2,e*.1);g.fill()}},
+chill:{mood:'sleepy',say:'Todo tranquilo...'},
+cool:{mood:'neutral',say:'Qué guay.',draw(t,x,y,e){g.fillStyle='#0b0f14';rr(x-e*1.55,y-e*.45,e*3.1,e*.8,e*.2);g.fill();g.strokeStyle='#5cf0ff';g.lineWidth=3;g.stroke();g.strokeStyle='#fff';g.beginPath();g.moveTo(x-e*1.1,y-e*.3);g.lineTo(x-e*.8,y-e*.3);g.stroke()}},
+active:{mood:'excited',say:'¡Vamos!'},
+calm:{mood:'calm',say:'Respira...'},
+cute:{mood:'happy',say:'Hehe',draw(t,x,y,e){g.fillStyle='rgba(255,110,150,.45)';for(const i of[-1,1]){g.beginPath();g.ellipse(x+i*e*1.45,y+e*.55,e*.28,e*.14,0,0,7);g.fill()}}},
+maracas:{mood:'excited',say:'¡Chaca chaca!',draw(t,x,y,e){for(const i of[-1,1]){g.save();g.translate(x+i*e*1.65,y+e*.9);g.rotate(Math.sin(t*16+i)*.5);g.fillStyle='#ffb35c';g.beginPath();g.ellipse(0,0,e*.2,e*.3,0,0,7);g.fill();g.fillRect(-e*.03,e*.25,e*.06,e*.3);g.restore()}}},
+whistle:{mood:'whistle',say:'♪ fiu fiu ♪',draw(t,x,y,e){g.fillStyle='#5cf0ff';g.font=e*.4+'px sans-serif';for(let j=0;j<3;j++)g.fillText('♪',x+e*(.5+.4*j)+Math.sin(t*3+j)*e*.1,y+e*.9-((t*60+j*50)%150))}},
+shades:{mood:'neutral',say:'Modo estrella.',draw(t,x,y,e){g.fillStyle='#0b0f14';g.strokeStyle='#5cf0ff';g.lineWidth=3;for(const i of[-1,1]){arc(x+i*e*.85,y,e*.62);g.fill();g.stroke()}g.beginPath();g.moveTo(x-e*.25,y);g.lineTo(x+e*.25,y);g.stroke()}},
+bubblegum:{mood:'whistle',say:'Mmm... chicle.',draw(t,x,y,e){g.fillStyle='rgba(255,120,190,.85)';arc(x,y+e*.95,e*(.12+.3*(Math.sin(t*2)+1)/2));g.fill()}},
+juggle:{mood:'curious',say:'¡Mira, malabares!',draw(t,x,y,e){const c=['#ff6fa8','#ffe55c','#6dffb0'];for(let j=0;j<3;j++){const a=t*5+j*2.09;g.fillStyle=c[j];arc(x+Math.cos(a)*e*1.1,y-e*1.4-Math.abs(Math.sin(a))*e*.5,e*.14);g.fill()}}},
+daydream:{mood:'curious',say:'Estaba soñando...',draw(t,x,y,e){g.fillStyle='rgba(190,230,255,.85)';arc(x+e*1.3,y-e*1.2,e*.1);g.fill();arc(x+e*1.55,y-e*1.5,e*.17);g.fill();arc(x+e*1.2,y-e*2.1,e*.5);g.fill();g.fillStyle='#ff6fa8';g.font=e*.5+'px sans-serif';g.fillText('♥',x+e*1.03,y-e*1.93)}},
+loading:{mood:'neutral',say:'Cargando...',draw(t,x,y,e){g.strokeStyle='#5cf0ff';g.lineWidth=e*.08;g.beginPath();g.arc(x,y+e*1.1,e*.22,t*6,t*6+4.2);g.stroke()}},
+headphones:{mood:'happy',say:'Música, maestro.',draw(t,x,y,e){const b=Math.sin(t*6)*e*.03;g.strokeStyle='#9aa7b3';g.lineWidth=e*.12;g.beginPath();g.arc(x,y+b,e*1.6,Math.PI,0);g.stroke();g.fillStyle='#9aa7b3';for(const i of[-1,1]){rr(x+i*e*1.6-e*.17,y-e*.35+b,e*.34,e*.8,e*.1);g.fill()}}},
+peekaboo:{mood:'surprised',say:'¡Cucú!',draw(t,x,y,e){const o=Math.floor(t)%2;g.fillStyle='#f4c7a1';for(const i of[-1,1]){g.beginPath();g.ellipse(x+i*e*(o?1.7:.85),y,e*.62,e*.7,0,0,7);g.fill()}}}};
+
+/* ---------- utilidades de dibujo ---------- */
+function rr(x,y,w,h,r){r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
+function heart(x,y,s){g.beginPath();g.moveTo(x,y+s*.35);g.bezierCurveTo(x-s*.6,y-s*.05,x-s*.45,y-s*.55,x,y-s*.25);g.bezierCurveTo(x+s*.45,y-s*.55,x+s*.6,y-s*.05,x,y+s*.35);g.fill()}
+
+/* ---------- control de humor ---------- */
+let ov=null,act=null,study=0,dizzyUntil=0,lastTouch=Date.now(),taps=[],parts=[],tilt=null,wand={x:0,y:0},look={x:0,y:0},nextWander=0,nextBlink=1500,blinkAt=0,lastBored=0;
+let sayT;
+function say(m,ms=3200){const s=$('say');s.textContent=m;s.classList.add('on');clearTimeout(sayT);sayT=setTimeout(()=>s.classList.remove('on'),ms)}
+const setMood=(m,ms)=>{ov={mood:m,until:Date.now()+ms}};
+function setAct(n,ms=8000){act={name:n,mood:ACT[n].mood,until:Date.now()+ms};say(ACT[n].say)}
+function auto(){const h=new Date().getHours(),idle=(Date.now()-lastTouch)/1000;
+ if(S.energy<12)return'sleepy';
+ if((h>=23||h<7)&&idle>60)return'asleep';
+ if(S.ann>55)return'grumpy';
+ if(S.aff>65)return'happy';
+ return'neutral'}
+function curMood(){const n=Date.now();
+ if(study)return'watch';if(n<dizzyUntil)return'dizzy';
+ if(act&&n<act.until)return act.mood;if(ov&&n<ov.until)return ov.mood;return auto()}
+
+/* ---------- interacción ---------- */
+function pet(){const n=Date.now();
+ if(study){say('¡Concéntrate!',1800);return}
+ if(curMood()==='asleep'){lastTouch=n;S.energy=Math.max(S.energy,35);setMood('surprised',1500);say(pick(P.wake));return}
+ lastTouch=n;taps=taps.filter(x=>n-x<2500);taps.push(n);
+ if(taps.length>=5){S.ann=cl(S.ann+18,0,100);setMood('grumpy',3000);say(pick(P.poke));return}
+ S.pets++;S.aff=cl(S.aff+6,0,100);S.ann=cl(S.ann-4,0,100);
+ setMood(S.aff>60?'love':'happy',2200);say(pick(P.pet))}
+let lp,lpFired=false;
+cv.addEventListener('pointerdown',()=>{lpFired=false;lp=setTimeout(()=>{lpFired=true;listen()},650)});
+cv.addEventListener('pointerup',()=>{clearTimeout(lp);if(!lpFired)pet()});
+cv.addEventListener('pointercancel',()=>clearTimeout(lp));
+
+let shk=0;
+addEventListener('devicemotion',e=>{const a=e.accelerationIncludingGravity;if(!a)return;
+ const x=a.x||0,y=a.y||0,z=a.z||0,ang=(screen.orientation&&screen.orientation.angle)||0;let r,u;
+ if(ang===90){r=-y;u=x}else if(ang===270||ang===-90){r=y;u=-x}else if(ang===180){r=-x;u=-y}else{r=x;u=y}
+ tilt={x:cl(r/6,-1,1),y:-cl((9-u)/6,0,1)};
+ shk=shk*.85+Math.abs(Math.hypot(x,y,z)-9.8);
+ if(shk>45&&Date.now()>dizzyUntil){shk=0;dizzyUntil=Date.now()+4000;lastTouch=Date.now();say(pick(P.dizzy),3500)}});
+
+/* ---------- voz y comandos ---------- */
+const SR=(window.Capacitor&&Capacitor.registerPlugin)?Capacitor.registerPlugin('SpeechRecognition'):null;
+async function listen(){
+ if(SR&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()){
+  try{await SR.requestPermissions();setMood('curious',6000);say('Te escucho...',5000);
+   const r=await SR.start({language:'es-ES',maxResults:3,prompt:'Dime algo',partialResults:false,popup:true});
+   const t=r&&r.matches&&r.matches[0];if(t){say('«'+t+'»',1500);cmd(t)}return}
+  catch(e){}}
+ const c=$('cmd');c.style.display='block';c.value='';c.focus()}
+$('cmd').addEventListener('keydown',e=>{if(e.key==='Enter'){const v=e.target.value;e.target.style.display='none';e.target.blur();if(v.trim())cmd(v)}});
+$('cmd').addEventListener('blur',e=>{e.target.style.display='none'});
+
+const ACTRE=[[/fiesta|party/,'party'],[/relaj|chill/,'chill'],[/guay|cool|chulo/,'cool'],[/activ|energi|salta/,'active'],[/calma|tranquil/,'calm'],[/\bmono\b|cuqui|tierno|cute/,'cute'],[/maraca|baila/,'maracas'],[/silba|whistle/,'whistle'],[/gafas|shades/,'shades'],[/chicle/,'bubblegum'],[/malabar/,'juggle'],[/sonar|suena|sonando|imagina/,'daydream'],[/carga|loading|pensando/,'loading'],[/musica|casco|auricular/,'headphones'],[/cucu|peekaboo|escond/,'peekaboo']];
+const MOODRE=[[/te quiero|amor|carino|quiero/,'love'],[/feliz|content|alegre|hola/,'happy'],[/emocion|excit|genial/,'excited'],[/sorpres|wow/,'surprised'],[/curios/,'curious'],[/duerm|dormir|buenas noches/,'asleep'],[/sueno|cansad/,'sleepy'],[/enfad|grunon|grumpy|mal humor/,'grumpy'],[/maread|mareo/,'dizzy'],[/normal|neutral|calmate/,'neutral']];
+function remind(i){say(REM[i]);setAct(i===1?'active':'cute',6000);lastTouch=Date.now()}
+function cmd(t){t=t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();let m;lastTouch=Date.now();
+ if(m=t.match(/(?:te llamas|nombre)\s+(.+)/)){S.name=m[1].replace(/\b\w/g,c=>c.toUpperCase());save();say('¡Llámame '+S.name+'!');setMood('happy',2500);return}
+ if(m=t.match(/^(?:di|dime|say)\s+(.+)/)){say(m[1],4500);return}
+ if(/^(para|parar|stop|basta|cancela)/.test(t)){study=0;act=null;ov=null;$('timer').style.display='none';say('Vale, paro.');return}
+ if(/estudi|concentr|pomodoro/.test(t)){const n=+(t.match(/\d+/)||[25])[0];study=Date.now()+n*6e4;$('timer').style.display='block';say('Te vigilo. A estudiar.');return}
+ if(/reinici|reset|borra/.test(t)){S={name:'Buddy',energy:80,aff:50,ann:0,pets:0,first:Date.now()};save();say('Memoria borrada. ¿Quién eres? ¡Hola!');return}
+ if(/estado|como estas/.test(t)){say(`${S.name} · día ${days()} · ${S.pets} caricias · energía ${S.energy|0}`,5000);return}
+ if(/agua|beber/.test(t))return remind(0);
+ if(/mueve|muevete|estira/.test(t))return remind(1);
+ if(/cesped|hierba|sol/.test(t))return remind(2);
+ for(const[r,a]of ACTRE)if(r.test(t)){setAct(a,9000);return}
+ for(const[r,a]of MOODRE)if(r.test(t)){setMood(a,5000);return}
+ say('¿Eh? Prueba: feliz, fiesta, estudiar, gafas...',3500)}
+
+/* ---------- ciclo de vida (1 s) ---------- */
+let lastHour=new Date().getHours(),remAt=Date.now()+45*6e4,remI=0;
+setInterval(()=>{const n=Date.now(),d=new Date(),k=curMood(),idle=(n-lastTouch)/1000;
+ S.energy=cl(S.energy+((k==='asleep'||k==='sleepy')?.2:-.03),0,100);S.aff=cl(S.aff-.01,0,100);S.ann=cl(S.ann-.25,0,100);
+ if(study){const left=study-n;if(left<=0){study=0;$('timer').style.display='none';setAct('party',9000);say('¡Buen trabajo hoy!');S.aff=cl(S.aff+10,0,100)}
+  else $('timer').textContent=String(Math.floor(left/6e4)).padStart(2,'0')+':'+String(Math.floor(left/1000)%60).padStart(2,'0')}
+ else{
+  if(idle>60&&n-lastBored>25000&&k!=='asleep'){lastBored=n;say(pick(P.bored))}
+  if(d.getHours()!==lastHour&&d.getMinutes()===0){lastHour=d.getHours();say(lastHour===7?'¡Buenos días!':`¡Son las ${lastHour}:00!`);if(lastHour>=22)say('Se hace tarde...')}
+  if(n>remAt){remAt=n+45*6e4;remind(remI++%3)}}
+ if(d.getSeconds()%15===0)save()},1000);
+
+/* ---------- render ---------- */
+function frame(ts){const t=ts/1000,n=Date.now();
+ g.fillStyle=BG;g.fillRect(0,0,W,H);if(act&&n>act.until)act=null;
+ const k=curMood(),T=Object.assign({},DEF,MOOD[k]);
+ for(const p of['h','r','lid','droop','cheek','asym','sc'])F[p]+=(T[p]-F[p])*.16;
+ F.c=T.c;F.kind=T.kind;F.mouth=T.mouth;
+ const ew=Math.min(W*.26,H*.36)*F.sc,cx=W/2;let cy=H*(study?.36:.46);
+ const an=act&&act.name;
+ cy+=k==='excited'?Math.sin(t*9)*ew*.07:an==='active'?Math.sin(t*8)*ew*.12:an==='chill'?Math.sin(t*1.5)*ew*.05:0;
+ if(ts>nextBlink){blinkAt=ts;nextBlink=ts+R(2000,6000)}
+ const bl=ts-blinkAt<150?1-Math.sin((ts-blinkAt)/150*Math.PI)*.92:1;
+ if(ts>nextWander){wand={x:R(-1,1),y:R(-.6,.6)};nextWander=ts+R(1500,4000)}
+ let lx,ly;if(study){lx=Math.sin(t*1.4)*.9;ly=0}else if(tilt){lx=tilt.x+wand.x*.2;ly=tilt.y+wand.y*.15}else{lx=wand.x*.6;ly=wand.y*.5}
+ look.x+=(lx-look.x)*.1;look.y+=(ly-look.y)*.1;
+ g.shadowColor=F.c;
+ for(const i of[-1,1]){
+  const sx=cx+i*ew*.85+look.x*ew*.22,sy=cy+look.y*ew*.18,w=ew*(1+F.asym*.25*i),hg=ew*1.15*F.h*bl*(1+F.asym*.25*i);
+  g.fillStyle=F.c;g.shadowBlur=ew*.25;
+  if(F.kind==='heart')heart(sx,sy,ew*1.25*(1+Math.sin(t*6)*.06));
+  else if(F.kind==='spiral'){g.strokeStyle=F.c;g.lineWidth=ew*.07;g.beginPath();for(let a=0;a<14;a+=.2){const r=a*ew*.035,x=sx+Math.cos(a*i+t*8)*r,y=sy+Math.sin(a*i+t*8)*r;a?g.lineTo(x,y):g.moveTo(x,y)}g.stroke()}
+  else{g.save();rr(sx-w/2,sy-hg/2,w,hg,F.r*w);g.fill();g.clip();g.shadowBlur=0;g.fillStyle=BG;
+   const y0=sy-hg/2-2,dO=hg*F.droop,dI=dO+F.lid*w*.5,xo=sx+i*(w/2+2),xi=sx-i*(w/2+2);
+   g.beginPath();g.moveTo(xo,y0);g.lineTo(xi,y0);g.lineTo(xi,y0+dI+2);g.lineTo(xo,y0+dO+2);g.fill();
+   if(F.cheek>.02){g.beginPath();g.ellipse(sx,sy+hg/2+w*.02,w*.8,w*.6*F.cheek,0,0,7);g.fill()}
+   g.restore()}}
+ g.shadowBlur=0;g.strokeStyle=F.c;g.fillStyle=F.c;g.lineWidth=ew*.07;g.lineCap='round';
+ const my=cy+ew*1.0;g.beginPath();
+ if(F.mouth==='smile')g.arc(cx,my-ew*.15,ew*.28,.2*Math.PI,.8*Math.PI);
+ else if(F.mouth==='grin'){g.arc(cx,my-ew*.1,ew*.3,0,Math.PI);g.closePath();g.fill()}
+ else if(F.mouth==='flat'){g.moveTo(cx-ew*.2,my);g.lineTo(cx+ew*.2,my)}
+ else if(F.mouth==='frown')g.arc(cx,my+ew*.15,ew*.28,1.2*Math.PI,1.8*Math.PI);
+ else if(F.mouth==='o')g.ellipse(cx,my,ew*.12,ew*.16,0,0,7);
+ if(F.mouth!=='none'&&F.mouth!=='grin')g.stroke();
+ if(k==='asleep'){g.fillStyle='#8fb7d0';for(let j=0;j<3;j++){g.font=ew*(.25+j*.12)+'px sans-serif';g.fillText('z',cx+ew*1.1+j*ew*.3,cy-ew*.5-j*ew*.35-((t*14)%20))}}
+ if(an&&ACT[an].draw)ACT[an].draw(t,cx,cy,ew);
+ if(an==='party'&&parts.length<80)for(let j=0;j<2;j++)parts.push({x:R(0,W),y:-10,v:R(1.5,4),c:`hsl(${R(0,360)},90%,60%)`,s:R(4,9)});
+ for(let j=parts.length-1;j>=0;j--){const p=parts[j];p.y+=p.v;g.fillStyle=p.c;g.fillRect(p.x,p.y,p.s,p.s*.6);if(p.y>H)parts.splice(j,1)}
+ requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+
+/* ---------- arranque ---------- */
+async function wl(){try{await navigator.wakeLock.request('screen')}catch(e){}}
+wl();document.addEventListener('visibilitychange',()=>{if(!document.hidden)wl()});
+addEventListener('pagehide',save);
+setTimeout(()=>{setMood('happy',2500);say(`Día ${days()} juntos. ${pick(P.hi)}`)},500);
+</script></body></html>
